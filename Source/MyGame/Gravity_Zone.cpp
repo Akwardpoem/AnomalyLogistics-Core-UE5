@@ -9,24 +9,19 @@
 
 AGravity_Zone::AGravity_Zone()
 {
-	AnomalyName = TEXT("Гравитационный вихрь");
+	AnomalyName = TEXT("Gravity anomaly");
+	PrimaryActorTick.bCanEverTick = true;
 
-	
-	// Создаем компонент физической силы Chaos
+	// Initialise gravity component
 	GravityForce = CreateDefaultSubobject<URadialForceComponent>(TEXT("GravityForce"));
 	GravityForce->SetupAttachment(RootComponent);
 
-	// НАСТРОЙКА ВОРОНКИ:
-	GravityForce->Radius = 1200.0f; // Радиус действия вихря (можно немного увеличить)
-
+	// Gravity parameters
+	GravityForce->Radius = 1200.0f;
 	GravityForce->Falloff = ERadialImpulseFalloff::RIF_Linear;
-
 	GravityForce->bImpulseVelChange = true;
 	GravityForce->bAutoActivate = false;
-
-	GravityForce->ForceStrength = 0.0f;
-
-	bIsTriggered = false;
+	GravityForce->ImpulseStrength = 0.0f;
 	
 	CapturedComponents.Reserve(32);
 }
@@ -34,18 +29,22 @@ AGravity_Zone::AGravity_Zone()
 void AGravity_Zone::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// Turn off anomaly before player enters the trigger zone
 	SetActorTickEnabled(false);
 
+	// Trigger zone overlap parameters
 	if (TriggerZone)
 	{
 		TriggerZone->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Overlap);
-		//TriggerZone->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Overlap);
+		TriggerZone->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Overlap);
 
 		TriggerZone->OnComponentBeginOverlap.AddDynamic(this, &AGravity_Zone::OnVortexBeginOverlap);
 		TriggerZone->OnComponentEndOverlap.AddDynamic(this, &AGravity_Zone::OnVortexEndOverlap);
 	}
 }
 
+// Called when player enters the trigger zone
 void AGravity_Zone::OnAnomalyZoneEntered(AActor* ActivatedBy) {
 
 	Super::OnAnomalyZoneEntered(ActivatedBy);
@@ -53,12 +52,15 @@ void AGravity_Zone::OnAnomalyZoneEntered(AActor* ActivatedBy) {
 	if (!bIsTriggered) {
 
 		bIsTriggered = true;
+		bIsPulling = true;
 
+		// If gravity force is not initialised
 		if (!GravityForce)
 		{
 			GravityForce = Cast<URadialForceComponent>(GetComponentByClass(URadialForceComponent::StaticClass()));
 		}
 
+		// Scan for objects in trigger zone when player enter
 		if (TriggerZone)
 		{
 			TArray<UPrimitiveComponent*> InitialOverlaps;
@@ -72,91 +74,96 @@ void AGravity_Zone::OnAnomalyZoneEntered(AActor* ActivatedBy) {
 			}
 		}
 
+		// Turn on anomaly
 		SetActorTickEnabled(true);
 
-		if (GEngine) {
-			GEngine->AddOnScreenDebugMessage(-1, 4.f, FColor::Purple, TEXT("Вход в зону гравитационного вихря"));
-		}
-
+		// 10 seconds timer for discharge anomaly
 		GetWorld()->GetTimerManager().SetTimer(DischargeTimerHandle, this, &AGravity_Zone::TriggerDischarge, 10.0f, false);
 	}
 }
 
+// Function of discharge anomaly
 void AGravity_Zone::TriggerDischarge() {
 
+	// Turn off anomaly
+	bIsPulling = false;
+	SetActorTickEnabled(false);
+
+	// Apply out impulse to all objects in gravity radius
 	if (GravityForce) {
-		GravityForce->ForceStrength = 1500000.0f;
-
+		GravityForce->ImpulseStrength = 1000.0f;
 		GravityForce->FireImpulse();
-
-		GravityForce->ForceStrength = 0.0f;
-		GravityForce->SetActive(false);
-		bIsTriggered = false;
+		GravityForce->ImpulseStrength = 0.0f;
 	}
 
-	if (GEngine) {
-		GEngine->AddOnScreenDebugMessage(-1, 4.f, FColor::Orange, TEXT("Выброс!"));
-	}
+	// 10 seconds timer for recharge anomaly
 	GetWorld()->GetTimerManager().SetTimer(RechargeTimerHandle, this, &AGravity_Zone::ResetAnomaly, 10.0f, false);
 }
 
+// Function of anomaly reset to waiting status
 void AGravity_Zone::ResetAnomaly() {
 
 	bIsTriggered = false;
+	bIsPulling = false;
 
-	if (GEngine) {
-		GEngine->AddOnScreenDebugMessage(-1, 4.f, FColor::Green, TEXT("Перезарядка вихря"));
-	}
 }
 
+// Main gravity function
 void AGravity_Zone::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	if (!bIsTriggered || !GravityForce) return;
+	if (!bIsTriggered || !GravityForce || !bIsPulling) return;
 
-	const FVector VortexCenter = GravityForce->GetComponentLocation();
+
+	const FVector GravityCenter = GravityForce->GetComponentLocation();
 	const float Radius = GravityForce->Radius;
 
+	// Gravity parameters
 	const float EdgeAccel = 1000.0f;
 	const float CoreAccel = 10000.0f;
 	const float CoreRadius = 250.0f;
 
+	// Apply gravity force on every object in trigger zone
 	for (int32 i = CapturedComponents.Num() - 1; i >= 0; --i)
 	{
-		UPrimitiveComponent* PrimComp = CapturedComponents[i].Get();
-		if (!PrimComp || !PrimComp->IsSimulatingPhysics())
+		UPrimitiveComponent* CaptComp = CapturedComponents[i].Get();
+		if (!CaptComp || !CaptComp->IsSimulatingPhysics())
 		{
 			CapturedComponents.RemoveAtSwap(i);
 			continue;
 		}
 
-		const FVector ToCenter = VortexCenter - PrimComp->GetComponentLocation();
+		const FVector ToCenter = GravityCenter - CaptComp->GetComponentLocation();
 		const float Dist = ToCenter.Size();
 
+		// Decline every object that is out or in center of gravity radius 
 		if (Dist < 5.0f || Dist > Radius) continue;
 
 		const float ClampedDist = FMath::Max(Dist, CoreRadius);
-		const float NormDist = (ClampedDist - CoreRadius) / FMath::Max(1.0f, Radius - CoreRadius);
+		const float NormDistCoeff = (ClampedDist - CoreRadius) / FMath::Max(1.0f, Radius - CoreRadius);
 
-		float GravityCurve = FMath::Square(1.0f - NormDist);
-		float CurrentAccel = FMath::Lerp(EdgeAccel, CoreAccel, GravityCurve);
+		float GravityCoeff = FMath::Square(1.0f - NormDistCoeff);
+		float AccelCoef = FMath::Lerp(EdgeAccel, CoreAccel, GravityCoeff);
 
-		if (PrimComp->GetCollisionObjectType() == ECC_Vehicle) {
-			CurrentAccel *= 0.1f;
+		// Reducing the force applied to the vehicle
+		if (CaptComp->GetCollisionObjectType() == ECC_Vehicle) {
+			AccelCoef *= 0.1f;
 		}
 
-		const FVector PullDir = ToCenter / Dist;
+		const FVector ForceDir = ToCenter / Dist;
 
-		PrimComp->AddForce(PullDir * CurrentAccel, NAME_None, true);
+		CaptComp->AddForce(ForceDir * AccelCoef, NAME_None, true);
 	}
 }
 
-void AGravity_Zone::OnVortexBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherbodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+
+void AGravity_Zone::OnVortexBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
 {
 	if (!OtherComp || OtherActor == this || !OtherComp->IsSimulatingPhysics()) return;
 	CapturedComponents.AddUnique(OtherComp);
 }
+
 
 void AGravity_Zone::OnVortexEndOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex)
 {

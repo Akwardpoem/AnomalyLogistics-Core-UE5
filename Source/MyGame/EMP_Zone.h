@@ -1,4 +1,6 @@
 // Fill out your copyright notice in the Description page of Project Settings.
+// EMP anomaly
+// Turns off engine on vehicle
 
 #pragma once
 
@@ -17,7 +19,10 @@ public:
 
 protected:
 
+	// Called when player enters trigger zone
 	virtual void OnAnomalyZoneEntered(AActor* ActivatedBy) override;
+
+	// Called when player exits trigger zone
 	virtual void OnAnomalyZoneExited(AActor* ActivatedBy) override;
 
 };

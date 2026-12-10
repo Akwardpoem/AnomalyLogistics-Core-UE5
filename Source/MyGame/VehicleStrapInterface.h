@@ -1,3 +1,5 @@
+// Interface that connects Vehicle hooks with the player
+
 #pragma once
 
 #include "CoreMinimal.h"
@@ -14,6 +16,6 @@ class MYGAME_API IVehicleStrapInterface
 	GENERATED_BODY()
 
 public:
-	// Безопасный вызов натяжения троса без кастов к конкретному классу машины
-	virtual bool RequestStrapBetweenSockets(UPrimitiveComponent* ComponentA,UPrimitiveComponent* ComponentB, float BreakForce) = 0;
+	// Create strap between ComponentA and ComponentB
+	virtual bool RequestStrapBetweenHooks(UPrimitiveComponent* ComponentA, UPrimitiveComponent* ComponentB, float BreakForce) = 0;
 };

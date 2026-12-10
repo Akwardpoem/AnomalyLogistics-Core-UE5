@@ -25,10 +25,10 @@ void UVehicleCargoStrapComponent::BeginPlay()
 	}
 
 	ActiveCables.Reserve(16);
-	ReusableTautNodesMap.Reserve(16);
+	TautNodesOnCargo.Reserve(16);
 	ReusableRejectedSet.Reserve(16);
 	ReusablePrevTrackedMap.Reserve(16);
-	ReusableToBreakArray.Reserve(8);
+	SnappedStraps.Reserve(8);
 }
 
 UCableComponent* UVehicleCargoStrapComponent::AllocateCableSegment(AActor* OwnerVehicle, UPrimitiveComponent* VehicleMesh)
@@ -38,12 +38,14 @@ UCableComponent* UVehicleCargoStrapComponent::AllocateCableSegment(AActor* Owner
 		return nullptr;
 	}
 
+	// Create strap component
 	UCableComponent* NewCable = NewObject<UCableComponent>(OwnerVehicle);
 	if (NewCable) {
 
 		NewCable->RegisterComponent();
 		NewCable->AttachToComponent(VehicleMesh, FAttachmentTransformRules::KeepRelativeTransform);
 
+		// Strap parameters
 		NewCable->CableWidth = CableWidth;
 		NewCable->NumSegments = 1;
 		NewCable->bEnableCollision = false;
@@ -62,7 +64,6 @@ UCableComponent* UVehicleCargoStrapComponent::AllocateCableSegment(AActor* Owner
 		{
 			NewCable->SetMaterial(0, StrapMaterial);
 		}
-		//NewStrap.CablePool.Add(NewCable);
 		
 	}
 	return NewCable;
@@ -76,7 +77,7 @@ bool UVehicleCargoStrapComponent::CreateStrap(UPrimitiveComponent* CompA, UPrimi
 	AActor* OwnerVehicle = GetOwner();
 	if (!OwnerVehicle || !OwnerVehicle->GetWorld()) return false;
 
-	// Находим меш автомобиля
+	// Get vehicle root
 	UPrimitiveComponent* VehicleMesh = CachedVehicleRoot.Get();
 	if (!VehicleMesh)
 	{
@@ -90,8 +91,9 @@ bool UVehicleCargoStrapComponent::CreateStrap(UPrimitiveComponent* CompA, UPrimi
 	NewStrap.CompB = CompB;
 	NewStrap.MaxTension = BreakForce;
 
-	for (int32 i = 0; i < 15; ++i)
+	for (int32 i = 0; i < InitialPoolSize; ++i)
 	{
+		// Create new segment component
 		if (UCableComponent* NewSegment = AllocateCableSegment(OwnerVehicle, VehicleMesh))
 		{
 			NewStrap.CablePool.Add(NewSegment);
@@ -101,125 +103,14 @@ bool UVehicleCargoStrapComponent::CreateStrap(UPrimitiveComponent* CompA, UPrimi
 	ActiveCables.Add(MoveTemp(NewStrap));
 
 	SetComponentTickEnabled(true);
-
-	/*
-	UPhysicsConstraintComponent* NewConstraint = NewObject<UPhysicsConstraintComponent>(OwnerVehicle);
-	if (!NewConstraint) return false;
-
-	NewConstraint->RegisterComponent();
-	//NewConstraint->AttachToComponent(CompA, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-
-	FVector LocA = CompA->GetComponentLocation();
-	FVector LocB = CompB->GetComponentLocation();
-	NewConstraint->SetWorldLocation((LocA + LocB) / 2);
-
-	float Distance = FVector::Dist(LocA, LocB);
-
-	NewConstraint->ConstraintInstance.SetLinearXLimit(ELinearConstraintMotion::LCM_Limited, 15.0f);
-	NewConstraint->ConstraintInstance.SetLinearYLimit(ELinearConstraintMotion::LCM_Limited, 15.0f);
-	NewConstraint->ConstraintInstance.SetLinearZLimit(ELinearConstraintMotion::LCM_Limited, 15.0f);
-
-	NewConstraint->ConstraintInstance.ProfileInstance.LinearLimit.bSoftConstraint = true;
-	NewConstraint->ConstraintInstance.ProfileInstance.bDisableCollision = false;
-	NewConstraint->ConstraintInstance.SetDisableCollision(true);
-
-	NewConstraint->SetConstrainedComponents(CompA, NAME_None, CompB, NAME_None);
-
-	NewConstraint->SetLinearBreakable(true, BreakForce);
-
-	FScriptDelegate BrokenDelegate;
-	BrokenDelegate.BindUFunction(this, GET_FUNCTION_NAME_CHECKED(UVehicleCargoStrapComponent, HandleConstraintBroken));
-	NewConstraint->OnConstraintBroken.Add(BrokenDelegate);
-
-	
-	NewConstraint->SetDisableCollision(false);
-
-	NewConstraint->ConstraintInstance.SetAngularSwing1Limit(EAngularConstraintMotion::ACM_Free, 0.0f);
-	NewConstraint->ConstraintInstance.SetAngularSwing2Limit(EAngularConstraintMotion::ACM_Free, 0.0f);
-	NewConstraint->ConstraintInstance.SetAngularTwistLimit(EAngularConstraintMotion::ACM_Free, 0.0f);
-	
-
-	FTransform VehicleTransform = VehicleMesh->GetComponentTransform();
-	FTransform LocalFrame1 = FTransform(VehicleTransform.InverseTransformPosition(LocA));
-	FTransform LocalFrame2 = FTransform(VehicleTransform.InverseTransformPosition(LocB));
-
-	NewConstraint->ConstraintInstance.SetRefFrame(EConstraintFrame::Frame1, LocalFrame1);
-	NewConstraint->ConstraintInstance.SetRefFrame(EConstraintFrame::Frame2, LocalFrame2);
-
-	NewConstraint->OnConstraintBroken.AddDynamic(this, &UVehicleCargoStrapComponent::HandleConstraintBroken);
-
-	NewConstraint->SetHiddenInGame(false);
-	NewConstraint->bVisualizeComponent = true;
-	*/
-	
-	//ActiveCableSockets.Add(NewConstraint, CompA->GetFName());
-	//FStrapInstanceData Data;
-	//Data.ConstraintComp = NewConstraint;
-	//Data.CableComp = NewCable;
-	//Data.AttachedSocket = VehicleSocketName;
-	//
-
 	return true;
 }
 
-/*
-void UVehicleCargoStrapComponent::HandleConstraintBroken(UPhysicsConstraintComponent* BrokenConstraint) {
-
-	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Red, TEXT("Кабель уничтожен"));
-
-	int32 Foundindex = INDEX_NONE;
-
-	for (int32 i = 0; i < ActiveCables.Num(); ++i) {
-		if (ActiveCables[i].ConstraintComp == BrokenConstraint || (ActiveCables[i].ConstraintComp && ActiveCables[i].ConstraintComp->ConstraintInstance.IsBroken()))
-		{
-			Foundindex = i;
-			break;
-		}
-	}
-
-	if (Foundindex != INDEX_NONE) {
-
-		FStrapData TargetCable = ActiveCables[Foundindex];
-
-		FName SnappedSocket = TargetCable.CompA ? TargetCable.CompA->GetFName() : NAME_None;
-		
-		for (UCableComponent* CableSegment : TargetCable.CablePool)
-		{
-			if (CableSegment)
-			{
-				CableSegment->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-				CableSegment->DestroyComponent();
-			}
-		}
-
-		for (const auto& Cargo : TargetCable.TrackedCargoLocalPosition) {
-			UPrimitiveComponent* CargoMesh = Cargo.Key.Get();
-			CargoMesh->SetAngularDamping(0.05f);
-		}
-
-		if (TargetCable.ConstraintComp) TargetCable.ConstraintComp->DestroyComponent();
-
-		ActiveCables.RemoveAt(Foundindex);
-
-		OnStrapSnapped.Broadcast(SnappedSocket);
-	}
-
-	if (ActiveCables.Num() == 0)
-	{
-		SetComponentTickEnabled(false);
-	}
-}
-*/
-
-
-
 void UVehicleCargoStrapComponent::BreakStrap(int32 Index) {
 
-	if (GEngine) {
-		GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Red, TEXT("Трос порван"));
-	}
 	if (!ActiveCables.IsValidIndex(Index)) return;
 
+	// Finds hook A of snapped strap
 	const FName SnappedSocket = ActiveCables[Index].CompA ? ActiveCables[Index].CompA->GetFName() : NAME_None;
 
 	for (UCableComponent* Seg : ActiveCables[Index].CablePool)
@@ -240,91 +131,127 @@ void UVehicleCargoStrapComponent::BreakStrap(int32 Index) {
 	}
 }
 
+void UVehicleCargoStrapComponent::GetAllHeldCargo(TSet<UPrimitiveComponent*>& OutCargo) const
+{
+	OutCargo.Reset();
+	for (const FStrapData& Cable : ActiveCables) 
+	{
+		// For every strap on vehicle
+		for (const TPair<TWeakObjectPtr<UPrimitiveComponent>, FTransform>& Pair : Cable.TrackedCargo)
+		{
+			if (UPrimitiveComponent* Cargo = Pair.Key.Get())
+			{
+				if (Cargo->IsSimulatingPhysics())
+				{
+					OutCargo.Add(Cargo);
+				}
+			}
+		}
+	}
+}
+
 
 
 bool UVehicleCargoStrapComponent::NeedsRescan(FStrapData& Cable, const FTransform& VehicleTranform, float DeltaTime) const{
 	if (Cable.ActiveSegmentsCount == 0) return true;
 	if (Cable.bReleased && !bAllowRecapture) return false;
 
+	// If strap don't hold any cargo
 	if (Cable.TrackedCargo.Num() == 0) {
-		Cable.IdleCheckTimer += DeltaTime;
-		if (Cable.IdleCheckTimer >= IdleRescanTime)
+		Cable.IdleTime += DeltaTime;
+		if (Cable.IdleTime >= RescanTime)
 		{
-			Cable.IdleCheckTimer = 0.0f;
+			Cable.IdleTime = 0.0f;
 			return true;
 		}
 		return false;
 	}
 
+	// If strap holds any cargo
 	const double MaxDistSq = FMath::Square(static_cast<double>(RescanDistance));
 	const double MaxAngle = FMath::DegreesToRadians(static_cast<double>(RescanAngleDeg));
 
+	// Checks the deviation for each cargo
 	for (const TPair<TWeakObjectPtr<UPrimitiveComponent>, FTransform>& Pair : Cable.TrackedCargo)
 	{
 		UPrimitiveComponent* Cargo = Pair.Key.Get();
 		if (!Cargo || !Cargo->IsSimulatingPhysics()) return true;
 
-		const FTransform Rel = Cargo->GetComponentTransform().GetRelativeTransform(VehicleTranform);
+		const FTransform RelPos = Cargo->GetComponentTransform().GetRelativeTransform(VehicleTranform);
 
-		if (FVector::DistSquared(Rel.GetLocation(), Pair.Value.GetLocation()) > MaxDistSq) return true;
-		if (Rel.GetRotation().AngularDistance(Pair.Value.GetRotation()) > MaxAngle) return true;
+		if (FVector::DistSquared(RelPos.GetLocation(), Pair.Value.GetLocation()) > MaxDistSq) return true;
+		if (RelPos.GetRotation().AngularDistance(Pair.Value.GetRotation()) > MaxAngle) return true;
 	}
 	return false;
 }
-
-
 
 void UVehicleCargoStrapComponent::RescanStrap(FStrapData& Cable, AActor* OwnerVehicle, UPrimitiveComponent* VehicleRoot, bool bVehiclePhysics) {
 	UWorld* World = GetWorld();
 	if (!World) return;
 	
+	// Get strap position
 	const FTransform VehicleTransform = OwnerVehicle->GetActorTransform();
-	const FVector StartPos = Cable.CompA->GetComponentLocation();
-	const FVector EndPos = Cable.CompB->GetComponentLocation();
+	const FVector CompAPos = Cable.CompA->GetComponentLocation();
+	const FVector CompBPos = Cable.CompB->GetComponentLocation();
 
-	const FVector FullLineVec = EndPos - StartPos;
-	const double TotalDistance = FullLineVec.Size();
-	const FVector ScanDir = FullLineVec.GetSafeNormal();
-	const FVector UpDir = OwnerVehicle->GetActorUpVector();
+	// Get scan plane vectors
+	const FVector StraightLineVec = CompBPos - CompAPos;
+	const FVector ScanVec = StraightLineVec.GetSafeNormal();
+	const FVector UpVec = OwnerVehicle->GetActorUpVector();
+
+	const double StrapBaseSize = StraightLineVec.Size();
 
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(OwnerVehicle);
 	Params.AddIgnoredComponent(Cable.CompA);
 	Params.AddIgnoredComponent(Cable.CompB);
 
-	const float AdaptiveStep = (ActiveCables.Num() > 15) ? (ScanStepDistance * 1.5f) : ScanStepDistance;
-	const int32 StepsCount = FMath::Clamp(FMath::FloorToInt(static_cast<float>(TotalDistance) / AdaptiveStep), 2, 200);
+	// Scales up to limit iterations on many straps
+	const float AdaptiveStep = (ActiveCables.Num() > 15) ? (DefaultScanDistance * 1.5f) : DefaultScanDistance;
+	const int32 StepsCount = FMath::Clamp(FMath::FloorToInt(static_cast<float>(StrapBaseSize) / AdaptiveStep), 2, 200);
 
-	TArray<FVector2D, TInlineAllocator<12>> Hull2D;
-	TArray<UPrimitiveComponent*, TInlineAllocator<12>> HullOwner;
-	Hull2D.Add(FVector2D(0.0, 0.0));
-	HullOwner.Add(nullptr);
+	// Contain nodes positions in strap plane
+	TArray<FVector2D, TInlineAllocator<12>> NodeHull;
 
-	auto AddPointToHull = [&Hull2D, &HullOwner](const FVector2D& Pt, UPrimitiveComponent* Owner)
+	// Contains node cargo owner
+	TArray<UPrimitiveComponent*, TInlineAllocator<12>> NodeHullOwner;
+
+	// Add hook A position
+	NodeHull.Add(FVector2D(0.0, 0.0));
+	NodeHullOwner.Add(nullptr);
+
+	// Keeps only outer corners of cargo, that contains strap node 
+	auto AddPointToHull = [&NodeHull, &NodeHullOwner](const FVector2D& Pt, UPrimitiveComponent* Owner)
 	{
-		while (Hull2D.Num() >= 2)
+		while (NodeHull.Num() >= 2)
 		{
-			FVector2D A = Hull2D[Hull2D.Num() - 2];
-			FVector2D B = Hull2D[Hull2D.Num() - 1];
+			// Get 2 points for a new strap segment
+			FVector2D A = NodeHull[NodeHull.Num() - 2];
+			FVector2D B = NodeHull[NodeHull.Num() - 1];
+
+			// Pop concave strap nodes
 			float Cross = (B.X - A.X) * (Pt.Y - A.Y) - (B.Y - A.Y) * (Pt.X - A.X);
 			if (Cross >= 0.0f) {
-				Hull2D.Pop();
-				HullOwner.Pop();
+				NodeHull.Pop();
+				NodeHullOwner.Pop();
 				continue;
 			}
+
+			// Merge nearly collinear strap segments
 			FVector2D DirAB = (B - A).GetSafeNormal();
 			FVector2D DirBNew = (Pt - B).GetSafeNormal();
 			if (FVector2D::DotProduct(DirAB, DirBNew) > 0.996f) {
-				Hull2D.Pop();
-				HullOwner.Pop();
+				NodeHull.Pop();
+				NodeHullOwner.Pop();
 				continue;
 			}
 			break;
 		}
-		Hull2D.Add(Pt);
-		HullOwner.Add(Owner);
+		NodeHull.Add(Pt);
+		NodeHullOwner.Add(Owner);
 	};
 
+	// Cache previous held cargos
 	ReusablePrevTrackedMap.Reset();
 	for (const auto& Elem : Cable.TrackedCargo)
 	{
@@ -333,18 +260,22 @@ void UVehicleCargoStrapComponent::RescanStrap(FStrapData& Cable, AActor* OwnerVe
 	Cable.TrackedCargo.Reset();
 	ReusableRejectedSet.Reset();
 
+	// If ready to scan
 	const bool bScan = !(Cable.bReleased && !bAllowRecapture);
 
+	// For every scan step
 	for (int32 i = 1;bScan && i < StepsCount; ++i)
 	{
-		float CurrentX = i * AdaptiveStep;
-		FVector TracePivot = StartPos + (ScanDir * CurrentX);
-		FVector TraceStart = TracePivot + (UpDir * 300.0f);
-		FVector TraceEnd = TracePivot - (UpDir * 50.0f);
+		// Scan step position
+		float CurrentStepX = i * AdaptiveStep;
+		FVector ScanXPoint = CompAPos + (ScanVec * CurrentStepX);
+		FVector ScanTop = ScanXPoint + (UpVec * 300.0f);
+		FVector ScanBottom = ScanXPoint - (UpVec * 50.0f);
 
 		FHitResult Hit;
-		if (!World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_Visibility, Params)) continue;
+		if (!World->LineTraceSingleByChannel(Hit, ScanTop, ScanBottom, ECC_Visibility, Params)) continue;
 		
+		// Get hitted cargo component
 		UPrimitiveComponent* CargoMesh = Hit.GetComponent();
 
 		if (!CargoMesh || !CargoMesh->IsSimulatingPhysics()) continue;
@@ -352,39 +283,46 @@ void UVehicleCargoStrapComponent::RescanStrap(FStrapData& Cable, AActor* OwnerVe
 		if (!ReusablePrevTrackedMap.Contains(CargoMesh) && !Cable.TrackedCargo.Contains(CargoMesh))
 		{
 			if (ReusableRejectedSet.Contains(CargoMesh)) continue;
-
-			const FVector Support = bVehiclePhysics ? VehicleRoot->GetPhysicsLinearVelocityAtPoint(CargoMesh->GetComponentLocation())
+			
+			// Checks cargo to vehicle relative speed
+			const FVector VehicleVel = bVehiclePhysics ? VehicleRoot->GetPhysicsLinearVelocityAtPoint(CargoMesh->GetComponentLocation())
 				: OwnerVehicle->GetVelocity();
-			const double RelSpeed = (CargoMesh->GetPhysicsLinearVelocity() - Support).Size();
+			const double CargoRelSpeed = (CargoMesh->GetPhysicsLinearVelocity() - VehicleVel).Size();
 
-			if (RelSpeed > CaptureMaxRelSpeed)
+			if (CargoRelSpeed > CaptureMaxRelSpeed)
 			{
 				ReusableRejectedSet.Add(CargoMesh);
 				continue;
 			}
 		}
 
-		FVector SurfacePoint = Hit.ImpactPoint + (Hit.ImpactNormal * 2.0f);
-		const double HeightY = FVector::DotProduct(SurfacePoint - TracePivot, UpDir);
+		FVector CargoSurfacePoint = Hit.ImpactPoint + (Hit.ImpactNormal * 2.0f);
 
-		if (HeightY > 1.0f)
+		const double HeightAboveHooks = FVector::DotProduct(CargoSurfacePoint - ScanXPoint, UpVec);
+
+		// Checks similar height 
+		if (HeightAboveHooks > 1.0f)
 		{
-			AddPointToHull(FVector2D(CurrentX, HeightY), CargoMesh);
+			AddPointToHull(FVector2D(CurrentStepX, HeightAboveHooks), CargoMesh);
 			if (!Cable.TrackedCargo.Contains(CargoMesh))
 			{
 				Cable.TrackedCargo.Add(CargoMesh, CargoMesh->GetComponentTransform().GetRelativeTransform(VehicleTransform));
 			}
 		}
 	}
-	AddPointToHull(FVector2D(TotalDistance, 0.0f), nullptr);
 
-	const int32 NeededSegments = Hull2D.Num() - 1;
-	Cable.ActiveSegmentsCount = NeededSegments;
+	// Add Hook B position
+	AddPointToHull(FVector2D(StrapBaseSize, 0.0f), nullptr);
 
+	const int32 StrapSegmentsCount = NodeHull.Num() - 1;
+	Cable.ActiveSegmentsCount = StrapSegmentsCount;
+
+	// Rewrite strap nodes
 	Cable.Nodes.Reset();
-	for (int32 j = 0; j <= NeededSegments; j++) {
-		const FVector WorldPos = StartPos + (ScanDir * Hull2D[j].X) + (UpDir * Hull2D[j].Y);
-		UPrimitiveComponent* Owner = HullOwner[j];
+	for (int32 j = 0; j <= StrapSegmentsCount; j++) 
+	{
+		const FVector WorldPos = CompAPos + (ScanVec * NodeHull[j].X) + (UpVec * NodeHull[j].Y);
+		UPrimitiveComponent* Owner = NodeHullOwner[j];
 
 		FStrapNode Node;
 		Node.Owner = Owner;
@@ -393,7 +331,8 @@ void UVehicleCargoStrapComponent::RescanStrap(FStrapData& Cable, AActor* OwnerVe
 		Cable.Nodes.Add(Node);
 	}
 
-	while (Cable.CablePool.Num() < NeededSegments)
+	// Create missing segments
+	while (Cable.CablePool.Num() < StrapSegmentsCount)
 	{
 		UCableComponent* NewSegment = AllocateCableSegment(OwnerVehicle, VehicleRoot);
 		if (!NewSegment) break;
@@ -401,78 +340,89 @@ void UVehicleCargoStrapComponent::RescanStrap(FStrapData& Cable, AActor* OwnerVe
 	}
 }
 
-
-
 bool UVehicleCargoStrapComponent::UpdateNodes(FStrapData& Cable, double& OutLength, bool& OutAnyNodeMoved) const
 {
-	const int32 N = Cable.ActiveSegmentsCount;
-	if (N < 1 || Cable.Nodes.Num() != N + 1) return false;
 
+	const int32 SegmentsCount = Cable.ActiveSegmentsCount;
+	if (SegmentsCount < 1 || Cable.Nodes.Num() != SegmentsCount + 1) return false;
+
+	// Is any node moved
 	OutAnyNodeMoved = false;
 
-	const FVector NewStart = Cable.CompA->GetComponentLocation();
-	const FVector NewEnd = Cable.CompB->GetComponentLocation();
+	const FVector CompAPos = Cable.CompA->GetComponentLocation();
+	const FVector CompBPos = Cable.CompB->GetComponentLocation();
 
-	if (!Cable.Nodes[0].WorldPos.Equals(NewStart, 0.01) || !Cable.Nodes[N].WorldPos.Equals(NewEnd, 0.01))
+	// Check is any node moved
+	if (!Cable.Nodes[0].WorldPos.Equals(CompAPos, 0.01) || !Cable.Nodes[SegmentsCount].WorldPos.Equals(CompBPos, 0.01))
 	{
 		OutAnyNodeMoved = true;
 	}
 
-	Cable.Nodes[0].WorldPos = NewStart;
-	Cable.Nodes[N].WorldPos = NewEnd;
+	Cable.Nodes[0].WorldPos = CompAPos;
+	Cable.Nodes[SegmentsCount].WorldPos = CompBPos;
 
-	for (int32 j = 1; j < N; j++) {
+	// Update every node world position
+	for (int32 j = 1; j < SegmentsCount; j++) 
+	{
 		UPrimitiveComponent* Owner = Cable.Nodes[j].Owner.Get();
 		if (!Owner) return false;
-		const FVector UpdatedWorld = Owner->GetComponentTransform().TransformPosition(Cable.Nodes[j].LocalPos);
-		if (!Cable.Nodes[j].WorldPos.Equals(UpdatedWorld, 0.05))
+
+		const FVector UpdatedWorldPosition = Owner->GetComponentTransform().TransformPosition(Cable.Nodes[j].LocalPos);
+
+		// Check is any node moved
+		if (!Cable.Nodes[j].WorldPos.Equals(UpdatedWorldPosition, 0.05))
 		{
 			OutAnyNodeMoved = true;
 		}
-		Cable.Nodes[j].WorldPos = UpdatedWorld;
+
+		Cable.Nodes[j].WorldPos = UpdatedWorldPosition;
 	}
 
+	// Count whole strap length after updates
 	OutLength = 0.0;
-	for (int32 j = 0; j < N; j++) {
+
+	for (int32 j = 0; j < SegmentsCount; j++) {
 		OutLength += FVector::Dist(Cable.Nodes[j].WorldPos, Cable.Nodes[j + 1].WorldPos);
 	}
 	return true;
 }
 
-
-
 void UVehicleCargoStrapComponent::UpdateVisuals(FStrapData& Cable)
 {
-	const int32 N = Cable.ActiveSegmentsCount;
-	if (Cable.Nodes.Num() != N + 1) return;
+	const int32 SegmentsCount = Cable.ActiveSegmentsCount;
+	if (Cable.Nodes.Num() != SegmentsCount + 1) return;
 
 	const FTransform CompBTransform = Cable.CompB->GetComponentTransform();
 
 	for (int32 j = 0; j < Cable.CablePool.Num(); j++) {
-		UCableComponent* Seg = Cable.CablePool[j];
-		if (!Seg) continue;
+		UCableComponent* Segment = Cable.CablePool[j];
+		if (!Segment) continue;
 
-		if (j >= N) {
-			if (Seg->IsVisible()) Seg->SetVisibility(false);
+		// Hides every extra strap segment
+		if (j >= SegmentsCount) {
+			if (Segment->IsVisible()) Segment->SetVisibility(false);
 			continue;
 		}
-		if (!Seg->IsVisible()) Seg->SetVisibility(true);
 
-		if (!Seg->bAttachEnd || Seg->AttachEndTo.OtherActor.Get() != Cable.CompB->GetOwner())
+		// Unhides every needed segment
+		if (!Segment->IsVisible()) Segment->SetVisibility(true);
+
+		// Attach last segment to hook B
+		if (!Segment->bAttachEnd || Segment->AttachEndTo.OtherActor.Get() != Cable.CompB->GetOwner())
 		{
-			Seg->bAttachEnd = true;
-			Seg->SetAttachEndToComponent(Cable.CompB, NAME_None);
+			Segment->bAttachEnd = true;
+			Segment->SetAttachEndToComponent(Cable.CompB, NAME_None);
 		}
 
-		Seg->SetWorldLocation(Cable.Nodes[j].WorldPos);
+		Segment->SetWorldLocation(Cable.Nodes[j].WorldPos);
 
-		// Для последнего сегмента конец точно в центре CompB (ZeroVector).
-		// Для промежуточных — переводим мировую позицию следующего узла в локальные координаты CompB.
-		Seg->EndLocation = (j == N - 1)
+		// Last segment ends in hook B, all other segments transforms to Hook B local coordinates
+		Segment->EndLocation = (j == SegmentsCount - 1)
 			? FVector::ZeroVector
 			: CompBTransform.InverseTransformPosition(Cable.Nodes[j + 1].WorldPos);
 
-		Seg->CableLength = static_cast<float>(FVector::Dist(Cable.Nodes[j].WorldPos, Cable.Nodes[j + 1].WorldPos));
+		// Set visual segment length to exact distance between nodes
+		Segment->CableLength = static_cast<float>(FVector::Dist(Cable.Nodes[j].WorldPos, Cable.Nodes[j + 1].WorldPos));
 	}
 }
 
@@ -483,6 +433,7 @@ void UVehicleCargoStrapComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	AActor* OwnerVehicle = GetOwner();
 	if (!OwnerVehicle) return;
 
+	// Get vehicle parameters
 	UPrimitiveComponent* VehicleRoot = CachedVehicleRoot.Get();
 	if (!VehicleRoot)
 	{
@@ -495,11 +446,11 @@ void UVehicleCargoStrapComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	const FTransform VehicleTransform = OwnerVehicle->GetActorTransform();
 	const FVector VehicleUp = OwnerVehicle->GetActorUpVector();
 
-	ReusableToBreakArray.Reset();
-	ReusableTautNodesMap.Reset();
+	SnappedStraps.Reset();
+	TautNodesOnCargo.Reset();
 
 	// =========================================================================================
-	// Проход 1: геометрия, длина, растяжение
+	// Scan 1: geometry, length, tension
 	// =========================================================================================
 
 	for (int32 i = 0; i < ActiveCables.Num(); i++)
@@ -507,34 +458,41 @@ void UVehicleCargoStrapComponent::TickComponent(float DeltaTime, ELevelTick Tick
 		FStrapData& Cable = ActiveCables[i];
 		Cable.Stretch = 0.0f;
 
+		// Break strap if any hook deleted
 		if (!Cable.CompA || !Cable.CompB)
 		{
-			ReusableToBreakArray.AddUnique(i);
+			SnappedStraps.AddUnique(i);
 			continue;
 		}
 
 		bool bRescanned = false;
+
+		// Rescan strap if needed
 		if (NeedsRescan(Cable, VehicleTransform, DeltaTime))
 		{
 			RescanStrap(Cable, OwnerVehicle, VehicleRoot, bVehiclePhysics);
 			bRescanned = true;
 		}
-
+		
 		double Len = 0.0;
 		bool bAnyNodeMoved = false;
+
 		if (!UpdateNodes(Cable, Len, bAnyNodeMoved))
 		{
 			Cable.ActiveSegmentsCount = 0;
 			continue;
 		}
 
+		// Update visual if strap changes
 		if (bRescanned || bAnyNodeMoved)
 		{
 			UpdateVisuals(Cable);
 		}
 
-		const int32 N = Cable.ActiveSegmentsCount;
-		if (N < 2)
+		const int32 SegmentsCount = Cable.ActiveSegmentsCount;
+
+		// If strap is straight for a long time, stop any scans 
+		if (SegmentsCount < 2)
 		{
 			Cable.EmptyTime += DeltaTime;
 			if (Cable.EmptyTime > RestLengthForgetTime)
@@ -548,43 +506,50 @@ void UVehicleCargoStrapComponent::TickComponent(float DeltaTime, ELevelTick Tick
 			Cable.OverloadTime = 0.0f;
 			continue;
 		}
+
 		Cable.EmptyTime = 0.0f;
 		Cable.bHasHeldCargo = true;
 		Cable.bReleased = false;
 
+		// Locks initial strap length
 		if (Cable.RestLength < 0.0f)
 		{
 			Cable.RestLength = static_cast<float>(Len) * Tightness;
 		}
 
+		// Get strap stretch
 		Cable.Stretch = FMath::Max(0.0f, static_cast<float>(Len) - Cable.RestLength);
 
+		// Count how many nodes attached to one cargo
 		if (Cable.Stretch > 0.0f)
 		{
-			for (int32 j = 1; j < N; j++)
+			for (int32 j = 1; j < SegmentsCount; j++)
 			{
 				if (UPrimitiveComponent* Cargo = Cable.Nodes[j].Owner.Get())
 				{
-					ReusableTautNodesMap.FindOrAdd(Cargo)++;
+					TautNodesOnCargo.FindOrAdd(Cargo)++;
 				}
 			}
 		}
 	}
 
 	// ===================================================
-	// Проход 2: Применение силы натяжения тросов
+	// Scan 2: Applying straps force
 	// ===================================================
 	
-	const FVector VehicleVelFallback = OwnerVehicle->GetVelocity();
+	const FVector VehicleVel = OwnerVehicle->GetVelocity();
 	const float Dt = FMath::Clamp(DeltaTime, 1.0f / 240.0f, 1.0f / 20.0f);
+
+	// Max stable strap stiffness per mass unit for current frame time
 	const float StiffnessCapPerMass = FMath::Square(MaxOmegaDt / Dt);
 
 	for (int32 i = 0; i < ActiveCables.Num(); ++i)
 	{
 		FStrapData& Cable = ActiveCables[i];
-		const int32 N = Cable.ActiveSegmentsCount;
+		const int32 SegmentsCount = Cable.ActiveSegmentsCount;
 
-		if (Cable.Stretch <= 0.0f || N < 2 || Cable.Nodes.Num() != N + 1)
+		// Skip small tension force or invalid geometry
+		if (Cable.Stretch <= 0.0f || SegmentsCount < 2 || Cable.Nodes.Num() != SegmentsCount + 1)
 		{
 			Cable.OverloadTime = 0.0f;
 			continue;
@@ -592,89 +557,87 @@ void UVehicleCargoStrapComponent::TickComponent(float DeltaTime, ELevelTick Tick
 
 		bool bOverloaded = false;
 
-		for (int32 j = 1; j < N; j++) {
+		for (int32 j = 1; j < SegmentsCount; j++) 
+		{
+			// Get node attached cargo 
 			UPrimitiveComponent* Cargo = Cable.Nodes[j].Owner.Get();
 
 			if (!Cargo || !Cargo->IsSimulatingPhysics()) continue;
 
-			const FVector& Pj = Cable.Nodes[j].WorldPos;
+			// World position of current node
+			const FVector& NodeWorldPos = Cable.Nodes[j].WorldPos;
 
-			const FVector Pull = (Cable.Nodes[j-1].WorldPos - Pj).GetSafeNormal() + (Cable.Nodes[j + 1].WorldPos - Pj).GetSafeNormal();
-			const float PullLen = static_cast<float>(Pull.Size());
-			if (PullLen < 0.05f) continue;
-			const FVector Dir = Pull / PullLen;
+			// Direction of node tension force
+			const FVector Pull = (Cable.Nodes[j-1].WorldPos - NodeWorldPos).GetSafeNormal() + (Cable.Nodes[j + 1].WorldPos - NodeWorldPos).GetSafeNormal();
+
+			const float BendCoeff = static_cast<float>(Pull.Size());
+
+			// Skip if tension is small
+			if (BendCoeff < 0.05f) continue;
+
+			const FVector ClampedPull = Pull / BendCoeff;
 
 			const float Mass = Cargo->GetMass();
-			const int32 TautNodes = FMath::Max(1, ReusableTautNodesMap.FindRef(Cargo));
+				
+			// Count how many taut nodes on one cargo
+			const int32 TautNodes = FMath::Max(1, TautNodesOnCargo.FindRef(Cargo));
 
+			// Calculate strap tension force
 			const float MaxStableK = (Mass * StiffnessCapPerMass) / static_cast<float>(TautNodes);
-
 			const float K = FMath::Min(StrapStiffness, MaxStableK);
-
 			const float Tension = K * Cable.Stretch;
 
+			// If strap is overloaded, start overload timer
 			if (Cable.MaxTension > 0.0f && Tension > Cable.MaxTension)
 			{
 				bOverloaded = true;
 			}
 
-			float ForceMag = Tension * PullLen;
+			// Count strap tension at node
+			float NodeForce = Tension * BendCoeff;
 
-			const FVector Support = bVehiclePhysics ? VehicleRoot->GetPhysicsLinearVelocityAtPoint(Pj) : VehicleVelFallback;
-			const FVector Rel = Cargo->GetPhysicsLinearVelocityAtPoint(Pj) - Support;
-			const float Away = -static_cast<float>(FVector::DotProduct(Rel, Dir));
-			if (Away > 0.0f) {
-				float C = 2.0f * DampingCoeff * PullLen * FMath::Sqrt(K * Mass);
-				C = FMath::Min(C, 0.9f * Mass / Dt);
-				ForceMag += C * Away;
+
+			const FVector VehiclePointVel = bVehiclePhysics ? VehicleRoot->GetPhysicsLinearVelocityAtPoint(NodeWorldPos) : VehicleVel;
+			const FVector CargoRelVel = Cargo->GetPhysicsLinearVelocityAtPoint(NodeWorldPos) - VehiclePointVel;
+			const float AwaySpeed = -static_cast<float>(FVector::DotProduct(CargoRelVel, ClampedPull));
+
+			// Calculate damping node force if cargo moves away from the strap
+			if (AwaySpeed > 0.0f) {
+				float Damping = 2.0f * DampingCoeff * BendCoeff * FMath::Sqrt(K * Mass);
+				Damping = FMath::Min(Damping, 0.9f * Mass / Dt);
+				NodeForce += Damping * AwaySpeed;
 			}
 
+			// Clamp force on a single cargo
 			const float SafeMaxForce = (Cable.MaxTension > 0.0f) ? (Cable.MaxTension * 1.5f) : (Mass * 980.0f * MaxForceInG);
-			FVector NormalForce = (Dir * ForceMag).GetClampedToMaxSize(SafeMaxForce); 
+			FVector NormalForce = (ClampedPull * NodeForce).GetClampedToMaxSize(SafeMaxForce); 
 
-			//const float DownwardMag = FVector::DotProduct(NormalForce, -VehicleUp);
-			//const FVector HorizontalForce = NormalForce + (VehicleUp * DownwardMag);
-
-			const float VerticalAway = FVector::DotProduct(Rel, VehicleUp);
-			FVector VerticalBrakeForce = FVector::ZeroVector;
-			if (VerticalAway > 0.0f)
-			{
-				const float SafeVertDamp = FMath::Min(4.0f, 0.25f / Dt);
-				VerticalBrakeForce = -VehicleUp * (VerticalAway * Mass * SafeVertDamp);
-			}
-
-			//const float MinGripForce = Mass * 980.0f;
-			const float BaseStrapPreload = 0.1f;
-			const float Mu = 0.7f;
-			
+			// Calculate max strap friction force
 			const float TotalNormalPressure = BaseStrapPreload + NormalForce.Size();
 			float MaxStaticFriction = TotalNormalPressure * Mu;
 
-			const FVector HorizontalRelVel = Rel - (VehicleUp * VerticalAway);
-
-			FVector AntiSlipForce = (-HorizontalRelVel * Mass) / Dt;
+			// Calculate horizontal friction force to resist sliding
+			const float VerticalSpeed = FVector::DotProduct(CargoRelVel, VehicleUp);
+			const FVector HorizontalRelVel = CargoRelVel - (VehicleUp * VerticalSpeed);
+			const FVector AntiSlipForce = (-HorizontalRelVel * Mass) / Dt;
 			const FVector FrictionForce = AntiSlipForce.GetClampedToMaxSize(MaxStaticFriction);
 
+			Cargo->AddForce(NormalForce+ FrictionForce, NAME_None, false);
 
-			//const float SafeFrictionGain = FMath::Min(25.0f, 0.8f / Dt);
-			//const FVector FrictionForce = (-HorizontalRelVel * (Mass * SafeFrictionGain)).GetClampedToMaxSize(FMath::Max(NormalForce.Size(), MinGripForce) * 0.85f);
-
-			//Cargo->AddForce(NormalForce + FrictionForce, NAME_None, false);
-
-			Cargo->AddForce(NormalForce + VerticalBrakeForce + FrictionForce, NAME_None, false);
-
+			// Damping cargo rotation relative to vehicle
 			const FVector RelAngVel = Cargo->GetPhysicsAngularVelocityInRadians() - (bVehiclePhysics ? VehicleRoot->GetPhysicsAngularVelocityInRadians() : FVector::ZeroVector);
 			const float SafeAngDamp = FMath::Min(8.0f, 0.4f / Dt);
 			Cargo->AddTorqueInRadians(-RelAngVel * SafeAngDamp, NAME_None, true);
 			
 		}
 
+		// If strap is overloaded
 		if (bOverloaded)
 		{
 			Cable.OverloadTime += DeltaTime;
 			if (Cable.OverloadTime >= OverloadGraceTime)
 			{
-				ReusableToBreakArray.AddUnique(i);
+				SnappedStraps.AddUnique(i);
 			}
 		}
 		else
@@ -682,362 +645,16 @@ void UVehicleCargoStrapComponent::TickComponent(float DeltaTime, ELevelTick Tick
 			Cable.OverloadTime = 0.0f;
 		}
 	}
-	if (ReusableToBreakArray.Num() > 0)
+	// If had snapped straps break them
+	if (SnappedStraps.Num() > 0)
 	{
-		ReusableToBreakArray.Sort(TGreater<int32>());
-		for (int32 Index : ReusableToBreakArray)
+		SnappedStraps.Sort(TGreater<int32>());
+		for (int32 Index : SnappedStraps)
 		{
 			BreakStrap(Index);
 		}
 	}
-
-	/*
-	for (FStrapData& Cable : ActiveCables)
-	{
-		if (!Cable.ConstraintComp || !Cable.CompA || !Cable.CompB) continue;
-
-		// =============================
-		//  1. Проверка состояния покоя
-		// =============================
-
-		bool bNeedsGeometryUpdate = (Cable.ActiveSegmentsCount == 0);
-
-		if (!bNeedsGeometryUpdate) {
-			if (Cable.TrackedCargoLocalPosition.Num() > 0) {
-				for (auto& TrackedPair : Cable.TrackedCargoLocalPosition) {
-					UPrimitiveComponent* Cargo = TrackedPair.Key.Get();
-					if (!Cargo || !Cargo->IsSimulatingPhysics()) {
-						bNeedsGeometryUpdate = true;
-						break;
-					}
-
-					FVector CurrentLocalPos = InvVehicleTransform.TransformPosition(Cargo->GetComponentLocation());
-					if (FVector::DistSquared(CurrentLocalPos, TrackedPair.Value) > 0.25f) {
-						bNeedsGeometryUpdate = true;
-						break;
-					}
-				}
-			}
-			else
-			{
-				Cable.IdleCheckTimer += DeltaTime;
-				if (Cable.IdleCheckTimer >= 0.25f)
-				{
-					Cable.IdleCheckTimer = 0.0f;
-					bNeedsGeometryUpdate = true;
-				}
-			}
-		}
-
-		// ==============================
-		// 2. Обновление состояния троса
-		// ==============================
-
-		if (bNeedsGeometryUpdate)
-		{
-
-			FVector StartPos = Cable.CompA->GetComponentLocation();
-			FVector EndPos = Cable.CompB->GetComponentLocation();
-
-			FVector FullLineVec = EndPos - StartPos;
-			float TotalDistance = FullLineVec.Size();
-			FVector ScanDir = FullLineVec.GetSafeNormal();
-			FVector UpDir = OwnerVehicle->GetActorUpVector();
-
-			FCollisionQueryParams Params;
-			Params.AddIgnoredActor(OwnerVehicle);
-			Params.AddIgnoredComponent(Cable.CompA);
-			Params.AddIgnoredComponent(Cable.CompB);
-
-			int32 StepsCount = FMath::Clamp(FMath::FloorToInt(TotalDistance / ScanStepDistance), 2, 200);
-
-			TArray<FVector2D, TInlineAllocator<16>> Hull2D;
-			Hull2D.Add(FVector2D(0.0f, 0.0f));
-
-			auto AddPointToHull = [&Hull2D](const FVector2D& Pt)
-			{
-				while (Hull2D.Num() >= 2)
-				{
-					FVector2D A = Hull2D[Hull2D.Num() - 2];
-					FVector2D B = Hull2D[Hull2D.Num() - 1];
-					float Cross = (B.X - A.X) * (Pt.Y - A.Y) - (B.Y - A.Y) * (Pt.X - A.X);
-					if (Cross >= 0.0f) {
-						Hull2D.Pop();
-						continue;
-					}
-					FVector2D DirAB = (B - A).GetSafeNormal();
-					FVector2D DirBNew = (Pt - B).GetSafeNormal();
-					if (FVector2D::DotProduct(DirAB, DirBNew) > 0.996f) {
-						Hull2D.Pop();
-						continue;
-					}
-					break;
-				}
-				Hull2D.Add(Pt);
-			};
-			Cable.TrackedCargoLocalPosition.Empty();
-
-			for (int32 i = 1; i < StepsCount; ++i)
-			{
-				float CurrentX = i * ScanStepDistance;
-				FVector TracePivot = StartPos + (ScanDir * CurrentX);
-				FVector TraceStart = TracePivot + (UpDir * 300.0f);
-				FVector TraceEnd = TracePivot - (UpDir * 50.0f);
-
-				FHitResult Hit;
-				if (!World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_Visibility, Params))
-				{
-					UPrimitiveComponent* CargoMesh = Hit.GetComponent();
-
-					if (CargoMesh && CargoMesh->IsSimulatingPhysics()) {
-
-						FVector SurfacePoint = Hit.ImpactPoint + (Hit.ImpactNormal * 2.0f);
-						float HeightY = FVector::DotProduct(SurfacePoint - TracePivot, UpDir);
-
-						if (HeightY > 1.0f)
-						{
-							AddPointToHull(FVector2D(CurrentX, HeightY));
-
-							if (!Cable.TrackedCargoLocalPosition.Contains(CargoMesh))
-							{
-								Cable.TrackedCargoLocalPosition.Add(CargoMesh, InvVehicleTransform.TransformPosition(CargoMesh->GetComponentLocation()));
-							}
-						}
-
-					}
-				}
-			}
-			AddPointToHull(FVector2D(TotalDistance, 0.0f));
-
-			int32 NeededSegments = Hull2D.Num() - 1;
-			Cable.ActiveSegmentsCount = NeededSegments;
-
-			if (NeededSegments > Cable.CablePool.Num())
-			{
-				int32 ElementToSpawn = NeededSegments - Cable.CablePool.Num();
-				UPrimitiveComponent* VehicleMesh = Cast<UPrimitiveComponent>(OwnerVehicle->GetRootComponent());
-				for (int32 m = 0; m < ElementToSpawn; m++) {
-					if (UCableComponent* NewSegment = AllocateCableSegment(OwnerVehicle, VehicleMesh))
-					{
-						Cable.CablePool.Add(NewSegment);
-					}
-				}
-			}
-			for (UCableComponent* Seg : Cable.CablePool)
-			{
-				if (Seg) Seg->SetVisibility(false);
-			}
-
-			for (int32 j = 0; j < NeededSegments; ++j)
-			{
-				UCableComponent* CableSegment = Cable.CablePool[j];
-				if (!CableSegment) continue;
-
-				FVector CurrentPoint = StartPos + (ScanDir * Hull2D[j].X) + (UpDir * Hull2D[j].Y);
-				FVector NextPoint = StartPos + (ScanDir * Hull2D[j+1].X) + (UpDir * Hull2D[j+1].Y);
-
-				CableSegment->SetVisibility(true);
-				CableSegment->SetWorldLocation(CurrentPoint);
-				CableSegment->bAttachEnd = true;
-				CableSegment->SetAttachEndToComponent(Cable.CompB, NAME_None);
-
-				if (j == NeededSegments - 1)
-				{
-					CableSegment->EndLocation = FVector::ZeroVector;
-				}
-				else
-				{
-					CableSegment->EndLocation = Cable.CompB->GetComponentTransform().InverseTransformPosition(NextPoint);
-				}
-				float SegDist = FVector::Dist(CurrentPoint, NextPoint);
-				CableSegment->CableLength = SegDist;
-				CableSegment->MarkRenderStateDirty();
-
-				//DrawDebugSphere(GetWorld(), CurrentPoint, 6.0f, 4, FColor::Red, false, 0.0f, 0, 1.0f);
-			}
-		}
-
-		// =========================================================================
-		// 3. ЛЕГКИЙ ШАГ: СТАТИЧЕСКИЙ ПРИЖИМ (Каждый кадр по готовому CablePool)
-		// =========================================================================
-
-		if (Cable.TrackedCargoLocalPosition.Num() > 0 && Cable.ActiveSegmentsCount >= 2)
-		{
-			
-			float CableLength = 0.0f;
-
-			for (int32 k = 1; k < Cable.ActiveSegmentsCount; k++) {
-				if (Cable.CablePool[k - 1] && Cable.CablePool[k])
-				{
-					FVector PtPrev = Cable.CablePool[k - 1]->GetRelativeLocation();
-					FVector PtCurr = Cable.CablePool[k]->GetRelativeLocation();
-					CableLength += FVector::Dist(PtPrev, PtCurr);
-				}
-			}
-
-			FVector CompBRel = InvVehicleTransform.TransformPosition(Cable.CompB->GetComponentLocation());
-			if (Cable.CablePool[Cable.ActiveSegmentsCount - 1])
-			{
-				FVector LastNodeRel = Cable.CablePool[Cable.ActiveSegmentsCount - 1]->GetRelativeLocation();
-				CableLength += FVector::Dist(LastNodeRel, CompBRel);
-			}
-
-			FVector CompARel = Cable.CablePool[0]->GetRelativeLocation();
-			float DirectDistance = FVector::Dist(CompARel, CompBRel);
-
-			float BaseTension = FMath::Max(0.0f, CableLength - DirectDistance) * SpringStiffness;
-
-			FVector VehicleUp = OwnerVehicle->GetActorUpVector();
-			FVector VehicleVel = OwnerVehicle->GetVelocity();
-			UPrimitiveComponent* VehicleRootPrim = Cast<UPrimitiveComponent>(OwnerVehicle->GetRootComponent());
-			FVector VehicleAngVel = VehicleRootPrim ? VehicleRootPrim->GetPhysicsAngularVelocityInRadians() : FVector::ZeroVector;
-			
-
-			for (const auto& TrackedPair : Cable.TrackedCargoLocalPosition) {
-				UPrimitiveComponent* CargoMesh = TrackedPair.Key.Get();
-				if (!CargoMesh || !CargoMesh->IsSimulatingPhysics()) continue;
-
-				FVector CargoLoc = CargoMesh->GetComponentLocation();
-				FVector Offset = CargoLoc - OwnerVehicle->GetActorLocation();
-				FVector SupportVel = VehicleVel + FVector::CrossProduct(VehicleAngVel, Offset);
-				FVector CargoVel = CargoMesh->GetComponentVelocity();
-
-				FVector NetTensionForce = FVector::ZeroVector;
-
-				FVector RelVel = CargoVel - SupportVel;
-
-				for (int32 k = 1; k < Cable.ActiveSegmentsCount; k++) {
-					if (!Cable.CablePool[k - 1] || !Cable.CablePool[k]) continue;
-
-					FVector P_prev = Cable.CablePool[k - 1]->GetComponentLocation();
-					FVector P_curr = Cable.CablePool[k]->GetComponentLocation();
-					FVector P_next = (k == Cable.ActiveSegmentsCount - 1) ? Cable.CompB->GetComponentLocation() : Cable.CablePool[k + 1]->GetComponentLocation();
-
-					FVector T1 = (P_prev - P_curr).GetSafeNormal();
-					FVector T2 = (P_next - P_curr).GetSafeNormal();
-
-					NetTensionForce += (T1 + T2) * BaseTension;
-				}
-
-				float VerticalForceMag = FVector::DotProduct(NetTensionForce, VehicleUp);
-
-				FVector HorisontalForce = NetTensionForce - (VehicleUp * VerticalForceMag);
-
-				float VerticalRelSpeed = FVector::DotProduct(RelVel, VehicleUp);
-				FVector AntiBounceForce = (VerticalRelSpeed > 5.0f) ? (VehicleUp * VerticalForceMag) : FVector::ZeroVector;
-
-				FVector FinalForce = (HorisontalForce + AntiBounceForce);  //.GetClampedToMaxSize(CargoMesh->GetMass() * 3000.0f);
-
-				CargoMesh->AddForce(FinalForce, NAME_None, false);
-
-				//FVector DampingAccel = (-RelVel * DampingCoeff);
-				//CargoMesh->AddForce(DampingAccel, NAME_None, true);
-
-				FVector RelAngVel = CargoMesh->GetPhysicsAngularVelocityInRadians() - VehicleAngVel;
-				FVector AntiRollTorque = ( -RelAngVel * (DampingCoeff * 15.0f));
-				CargoMesh->AddTorqueInRadians(AntiRollTorque, NAME_None, true);
-			}
-				
-		}
-
-		//FVector LastValidSurfacePoint = StartPos;
-		//bool bInsideCargoContour = false;
-		
-		TArray<FVector, TInlineAllocator<32>> RawSurfacePoints;
-		RawSurfacePoints.Add(StartPos);
-
-		TSet <UPrimitiveComponent*> AffectedCargo;
-		FVector AccumulationForce = FVector::ZeroVector;
-		
-		
-
-					//PathPoints.Add(SurfacePoint);
-					//LastValidSurfacePoint = SurfacePoint;
-					//float TargetLineZ = FMath::Lerp(StartPos.Z, EndPoint.Z, 0.5f);
-					//float Deformation = EdgeLocationA.Z - TargetLineZ;
-
-					//FVector DeformationVector = SurfacePoint - TracePivot;
-
-					
-					if (DeformationVector.Z > 0.0f)
-					{
-
-						FVector CargoVelocity = CargoMesh->GetComponentVelocity();
-
-						FVector PushForce = -(DeformationVector * SpringStiffness) + (CargoVelocity * DampingCoeff);
-
-						CargoMesh->AddForce(PushForce/ StepsCount, NAME_None, false);
-
-						//
-						FVector PushDownForceVector =  -DeformationVector * SpringStiffness * CargoMesh->GetMass();
-
-						CargoMesh->AddForce(PushDownForceVector, NAME_None, false);
-
-						//VisualCable->EndLocation = VisualCable->GetComponentTransform().InverseTransformPosition(EdgeLocationA);
-
-						DrawDebugLine(GetWorld(), BoxTopEdge, ClosestPoitOnline, FColor::Blue, false, 0.0f, 0, 1.5f);
-						//
-					}
-					
-				}
-			}
-		}
-		
-		RawSurfacePoints.Add(EndPos);
-
-		// 2. Построение выпуклой оболочки среза 
-
-		TArray<FVector2D, TInlineAllocator<32>> PlanePoints2D;
-		for (const FVector& PT : RawSurfacePoints)
-		{
-			float X = FVector::DotProduct(PT - StartPos, ScanDir);
-			float Y = FVector::DotProduct(PT - StartPos, UpDir);
-			PlanePoints2D.Add(FVector2D(X, Y));
-		}
-
-		// 3. Фильтр коллинеарности (лишние точки--)
-		
-		TArray<FVector, TInlineAllocator<16>> PathPoints;
-		for (int32 k = 0; k < Hull2D.Num(); ++k) 
-		{
-			FVector WorldPt = StartPos + (ScanDir * Hull2D[k].X) + (UpDir * Hull2D[k].Y);
-			PathPoints.Add(WorldPt);
-		}
-		
-		int32 NeededSegments = PathPoints.Num() - 1;
-
-		if (NeededSegments > Cable.CablePool.Num())
-		{
-			int32 ElementsToSpawn = NeededSegments - Cable.CablePool.Num();
-			AActor* OwnerVehicle = GetOwner();
-			UPrimitiveComponent* VehicleMesh = Cast<UPrimitiveComponent>(OwnerVehicle->GetRootComponent());
-
-			for (int32 m = 0; m < ElementsToSpawn; ++m)
-			{
-				if (UCableComponent* NewSegment = AllocateCableSegment(OwnerVehicle, VehicleMesh))
-				{
-					Cable.CablePool.Add(NewSegment);
-				}
-			}
-		}
-
-		for (UCableComponent* Strap : Cable.CablePool)
-		{
-			if (Strap) Strap->SetVisibility(false);
-		}
-
-		int32 ActiveCableCount = FMath::Min(PathPoints.Num() - 1, Cable.CablePool.Num());
-
-		
-		
-		if (CurrentlyPressedCargo.Contains(Constraint)) 
-		{
-			VisualCable->EndLocation = VisualCable->GetComponentTransform().InverseTransformPosition(EndPoint);
-			CurrentlyPressedCargo.Remove(Constraint);
-			if (GEngine) {
-				GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Orange, TEXT("Ящик выскользнул из - под троса!"));
-			}
-		}
-		*/
 }
+
+
 	

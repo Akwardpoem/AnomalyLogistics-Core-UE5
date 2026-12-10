@@ -1,3 +1,5 @@
+// Interface that connect objects with EMP anomaly
+
 #pragma once
 
 #include "CoreMinimal.h"
@@ -15,6 +17,6 @@ class MYGAME_API IEMP_Affectable
 	GENERATED_BODY()
 
 public:
-	// Чистая виртуальная функция глушения электроники
+	// Change object EMP state
 	virtual void SetEMPState(bool bIsAffected) {}
 };

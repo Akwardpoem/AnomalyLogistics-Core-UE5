@@ -33,19 +33,14 @@ public:
 	// Called to bind functionality to input
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
-	// Камера от первого лица
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	UCameraComponent* FirstPersonCamera;
 
-	// Удержание предметов в руке
+	// Handle cargo in hands
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Interaction")
 	UPhysicsHandleComponent* PhysicsHandle;
 
-	// Точка, в которой будет держаться удерживаемый предмет
-	//UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interaction")
-	//USceneComponent* HoldLocation;
-
-	// Управление
+	// Player input actions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
 	UInputMappingContext* MappingContext;
 
@@ -64,9 +59,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
 	UInputAction* CableAction;
 
+	// Mass of holded cargo
 	UPROPERTY(BlueprintReadOnly, Category = "Cargo")
 	float DefaultCargoMass;
 
+	// Release holded cargo
 	UFUNCTION(BlueprintCallable, Category = "Box")
 	void ReleaseCargo();
 
@@ -76,17 +73,24 @@ private:
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
 
+	// Interact with cargo
 	void HandleInteraction();
+
+	// Interact with hooks on the vehicle
 	void HandleCableStrap();
 
+	// Is player holds cargo
 	bool bIsHoldingCargo = false;
 
 	float MaxInteractDistance = 250.0f;
 
-	bool bIsWaitingForCargoHook = false;
-	UPrimitiveComponent* PendingVehicleComponentA;
+	bool bIsWaitingForHook = false;
 
+	// Vehicle hook(comp) A
 	UPROPERTY()
-	AActor* PendingVehicleActor;
+	UPrimitiveComponent* PendingVehicleComponentA = nullptr;
 
+	// Vehicle which contained hook A
+	UPROPERTY()
+	AActor* PendingVehicle;
 };

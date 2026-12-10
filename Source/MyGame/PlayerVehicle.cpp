@@ -6,15 +6,14 @@
 
 APlayerVehicle::APlayerVehicle()
 {
-	// Отключаем тики актора для оптимизации
 	PrimaryActorTick.bCanEverTick = true;
 
-	// Включение автоактивации физики в конструкторе
 	if (GetVehicleMovement())
 	{
 		GetVehicleMovement()->bAutoActivate = true;
 	}
 
+	// Create strap
 	CargoStrapComponent = CreateDefaultSubobject<UVehicleCargoStrapComponent>(TEXT("CargoStrapComponent"));
 }
 
@@ -29,18 +28,21 @@ void APlayerVehicle::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Безопасный захват компонента в BeginPlay
+	// Initialise vehicle
 	ChaosVehicleMovement = Cast<UChaosWheeledVehicleMovementComponent>(GetVehicleMovementComponent());
 
 	if (!ChaosVehicleMovement)
 	{
 		UE_LOG(LogTemp, Error, TEXT("CRITICAL ERROR: ChaosWheeledVehicleMovementComponent not found on APlayerVehicle!"));
 	}
+
 	if (ChaosVehicleMovement)
 	{
+		// Default center of mass
 		DefaultCOMOffset = ChaosVehicleMovement->CenterOfMassOverride;
 	}
-	// Инициализация подсистемы ввода
+
+	// Initialise input system
 	if (APlayerController* PlayerController = Cast<APlayerController>(GetController()))
 	{
 		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PlayerController->GetLocalPlayer()))
@@ -51,7 +53,8 @@ void APlayerVehicle::BeginPlay()
 
 	if (CargoStrapComponent) 
 	{
-		CargoStrapComponent->OnStrapSnapped.AddDynamic(this, &APlayerVehicle::ForwardStrapSnapped);
+		// Set cable break function
+		CargoStrapComponent->OnStrapSnapped.AddDynamic(this, &APlayerVehicle::StrapSnapped);
 	}
 }
 
@@ -105,7 +108,6 @@ void APlayerVehicle::Look(const FInputActionValue& Value)
 
 	if (Controller)
 	{
-		// Передаем оси вращения в базовый контроллер пешки
 		AddControllerYawInput(LookAxisVector.X);
 		AddControllerPitchInput(LookAxisVector.Y);
 	}
@@ -117,121 +119,69 @@ void APlayerVehicle::SetEMPState(bool bIsAffected)
 
 	if (bIsAffected && ChaosVehicleMovement)
 	{
+		// Turn off engine
 		ChaosVehicleMovement->SetThrottleInput(0.0f);
-
-		//ChaosVehicleMovement->TransmissionSetup.bUseAutomaticGears = false;
 		ChaosVehicleMovement->SetUseAutomaticGears(false);
-		//ChaosVehicleMovement->SetUseAutomaticGearbox(false);
-
 		ChaosVehicleMovement->SetTargetGear(0, true);
 	}
-	else if (!bIsAffected && ChaosVehicleMovement) {
+	else if (!bIsAffected && ChaosVehicleMovement) 
+	{
+		// Turn on engine
 		ChaosVehicleMovement->SetUseAutomaticGears(true);
-		//ChaosVehicleMovement->TransmissionSetup.bUseAutomaticGears = true;
-		//ChaosVehicleMovement->SetTargetGear(1, false);
 	}
 }
 
 
 void APlayerVehicle::RecalculateCargoPhysics() 
 {
-	if (!ChaosVehicleMovement || !GetMesh()) return;
+	if (!ChaosVehicleMovement || !GetMesh() || !CargoStrapComponent) return;
 
-	float VehicleBaseMass = GetMesh()->GetMass();
+	float VehicleBaseMass = ChaosVehicleMovement->Mass;
 	float TotalMass = VehicleBaseMass;
 
-	// Базовый центр масс
+	// Weighted center of empty vehicle mass
 	FVector WeightedCOM = DefaultCOMOffset * VehicleBaseMass;
 
-	// Все обьекты, которые соприкасаются с кузовом
-	TArray<UPrimitiveComponent*> OverlappingComponents;
+	// Get all cargo held by straps
+	CargoStrapComponent->GetAllHeldCargo(HeldCargo);
 
-	GetMesh()->GetOverlappingComponents(OverlappingComponents);
-
-	for (UPrimitiveComponent* OverlappedComp : OverlappingComponents)
+	for (UPrimitiveComponent* OverlappedComp : HeldCargo)
 	{
-		// Проверяем, если не колесо
 		if (OverlappedComp && OverlappedComp->IsSimulatingPhysics() && OverlappedComp != GetMesh())
 		{
 			AActor* OwnerActor = OverlappedComp->GetOwner();
 
-			// Исключаем компоненты автомобиля
 			if (OwnerActor && OwnerActor != this)
 			{
 				float CargoMass = OverlappedComp->GetMass();
 				TotalMass += CargoMass;
 
-				// Переводим позицию коробки в локальную систему автомобиля
 				FVector LocalCargoPos = GetActorTransform().InverseTransformPosition(OverlappedComp->GetComponentLocation());
 
-				//Влияние веса и положения коробки
+				// Add influence of cargo
 				WeightedCOM += LocalCargoPos * CargoMass;
 			}
 		}
 	}
 	if (TotalMass > 0.0f) 
 	{
+		// Change center of vehicle mass if it held cargo
 		FVector COMOffset = WeightedCOM / TotalMass;
 
-		// Меняем центр масс строго через нативный компонент Chaos! 
-		// Это исключает физические взрывы и заставляет подвеску честно проседать под весом ящиков
 		ChaosVehicleMovement->bEnableCenterOfMassOverride = true;
 		ChaosVehicleMovement->CenterOfMassOverride = COMOffset;
 	}
 }
 
-bool APlayerVehicle::RequestStrapBetweenSockets(UPrimitiveComponent* CompA, UPrimitiveComponent* CompB, float BreakForce)
+bool APlayerVehicle::RequestStrapBetweenHooks(UPrimitiveComponent* CompA, UPrimitiveComponent* CompB, float BreakForce)
 {
 	if (CargoStrapComponent) {
-		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Red, TEXT("Вызывается Функция создания троса"));
 		return CargoStrapComponent->CreateStrap(CompA, CompB, BreakForce);
 	}
 	return false;
 }
 
-void APlayerVehicle::ForwardStrapSnapped(FName SocketName)
+void APlayerVehicle::StrapSnapped(FName SocketName)
 {
-	OnVehicleCableSnapped.Broadcast(SocketName);
+	OnVehicleStrapSnapped.Broadcast(SocketName);
 }
-/*
-* Старая функция крепления троса, оставить на всяк случай
-void APlayerVehicle::AttachCargoWithBreakingCable(UPrimitiveComponent* CargoMesh, FName VehicleSocketName, FVector CargoLocalClickLocation, float CableBreakForce) {
-	if (!CargoMesh || !GetMesh()) return;
-
-	UPhysicsConstraintComponent* NewConstraint = NewObject<UPhysicsConstraintComponent>(this);
-
-	if (!NewConstraint) return;
-	
-	NewConstraint->RegisterComponent();
-
-	// Фиксируем кабель на держателе
-	NewConstraint->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, VehicleSocketName);
-
-    // Физика троса
-	NewConstraint->ConstraintInstance.SetLinearXLimit(ELinearConstraintMotion::LCM_Limited, 150.0f);
-	NewConstraint->ConstraintInstance.SetLinearYLimit(ELinearConstraintMotion::LCM_Limited, 150.0f);
-	NewConstraint->ConstraintInstance.SetLinearZLimit(ELinearConstraintMotion::LCM_Limited, 150.0f);
-
-	// Параметры троса
-	NewConstraint->ConstraintInstance.ProfileInstance.LinearLimit.bSoftConstraint = true;
-	NewConstraint->ConstraintInstance.ProfileInstance.LinearLimit.Stiffness = 80.0f; // Упругость
-	NewConstraint->ConstraintInstance.ProfileInstance.LinearLimit.Damping = 6.0f; // Гашение колебаний
-
-	// Позволяем коробке свободно вращаться вдоль точки зацепа
-	NewConstraint->ConstraintInstance.SetAngularSwing1Limit(EAngularConstraintMotion::ACM_Free, 0.0f);
-	NewConstraint->ConstraintInstance.SetAngularSwing2Limit(EAngularConstraintMotion::ACM_Free, 0.0f);
-	NewConstraint->ConstraintInstance.SetAngularTwistLimit(EAngularConstraintMotion::ACM_Free, 0.0f);
-
-	// Предел прочности
-	NewConstraint->SetLinearBreakable(true, CableBreakForce);
-
-	// Связываем компоненты
-	NewConstraint->SetConstrainedComponents(GetMesh(), NAME_None, CargoMesh, NAME_None);
-
-	NewConstraint->ConstraintInstance.SetRefFrame(EConstraintFrame::Frame2, FTransform(CargoLocalClickLocation));
-
-	NewConstraint->OnConstraintBroken.AddDynamic(this, &APlayerVehicle::OnCableBroken);
-
-	NewConstraint->ComponentTags.Add(VehicleSocketName);
-}
-*/

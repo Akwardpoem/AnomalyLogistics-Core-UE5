@@ -6,7 +6,7 @@
 #include "EMP_Affectable.h"
 #include "VehicleStrapInterface.h"
 #include "VehicleCargoStrapComponent.h"
-#include "PlayerVehicle.generated.h" // ЭТОТ ИНКЛУД ВСЕГДА ДОЛЖЕН БЫТЬ ПОСЛЕДНИМ!
+#include "PlayerVehicle.generated.h"
 
 class UChaosWheeledVehicleMovementComponent;
 class UInputMappingContext;
@@ -20,31 +20,30 @@ class MYGAME_API APlayerVehicle : public AWheeledVehiclePawn, public IEMP_Affect
 public:
 	APlayerVehicle();
 
-	
-
 protected:
 	virtual void BeginPlay() override;
 
+	// Cable component
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle | Cargo")
 	UVehicleCargoStrapComponent* CargoStrapComponent;
 
 public:
 	void Tick(float DeltaTime) override;
 
+	// Setup player input when enter the vehicle
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
-	virtual bool RequestStrapBetweenSockets(UPrimitiveComponent* CompA, UPrimitiveComponent* CompB, float BreakForce) override;
+	// Request cable create function
+	virtual bool RequestStrapBetweenHooks(UPrimitiveComponent* CompA, UPrimitiveComponent* CompB, float BreakForce) override;
 
+	// Vehicle input actions
 
-	/** Ссылка на компонент движения Chaos Vehicle */
 	UPROPERTY(BlueprintReadWrite, Category = "Vehicle | Movement")
 	UChaosWheeledVehicleMovementComponent* ChaosVehicleMovement;
 
-	/** Enhanced Input: Контекст маппинга */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vehicle | Input")
 	UInputMappingContext* MappingContext;
 
-	/** Enhanced Input: Действия */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vehicle | Input")
 	UInputAction* ThrottleAction;
 
@@ -54,28 +53,35 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vehicle | Input")
 	UInputAction* LookAction;
 
+	// Is Vehicle in EMP anomaly
 	UPROPERTY(BlueprintReadOnly, Category = "Vehicle | State")
 	bool bIsInEMPZone = false;
 
+	// EMP state function
 	virtual void SetEMPState(bool bIsAffected) override;
 
-	/** Функция для стягивания тросов на кузове */
+	// Connects blueprint nodes with c++ code
 	UPROPERTY(BlueprintAssignable, Category= "Vehicle | Event" )
-	FOnStrapSnapped OnVehicleCableSnapped;
+	FOnStrapSnapped OnVehicleStrapSnapped;
 
 
 private:
-	UFUNCTION()
-	void ForwardStrapSnapped(FName SocketName);
 
+	// Called when a cable snaps
+	UFUNCTION()
+	void StrapSnapped(FName SocketName);
+	
+	// Input functions
 	void ApplyThrottle(const FInputActionValue& Value);
 	void Turn(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
 
-	// Динамический пересчет веса и центра тяжести
+	// Dynamic recalculation center of mass
 	void RecalculateCargoPhysics();
 
-	// Центр масс пустого автомобиля
-
+	// Empty car center of mass
 	FVector DefaultCOMOffset;
+
+	// Set of cargo currentl held by vehicle
+	TSet<UPrimitiveComponent*> HeldCargo;
 };

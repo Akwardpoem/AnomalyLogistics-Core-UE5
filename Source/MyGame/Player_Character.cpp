@@ -17,7 +17,7 @@ APlayer_Character::APlayer_Character()
  	// Set this character to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
 	PrimaryActorTick.bCanEverTick = true;
 
-	// Инициализация камеры
+	// Initialise camera
 	FirstPersonCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
 	if (FirstPersonCamera && RootComponent){
 		FirstPersonCamera->SetupAttachment(RootComponent);
@@ -28,12 +28,9 @@ APlayer_Character::APlayer_Character()
 
 	bUseControllerRotationYaw = true;
 
+	// Create holding component
 	PhysicsHandle = CreateDefaultSubobject<UPhysicsHandleComponent>(TEXT("PhysicsHandle"));
 
-	// Создаем точку, к которой будет прикреплен ящик в руках
-	//HoldLocation = CreateDefaultSubobject<USceneComponent>(TEXT("HoldLocation"));
-	//HoldLocation->SetupAttachment(FirstPersonCamera);
-	//HoldLocation->SetRelativeLocation(FVector(100.0f, 400.0f, -100.0f)); // Метр перед грудью (как носит обычный человек)
 }
 
 // Called when the game starts or when spawned
@@ -41,7 +38,7 @@ void APlayer_Character::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Подключаем Input Mapping Context для локального игрока
+	// Connect input mapping
 	if (APlayerController* PlayerController = Cast<APlayerController>(Controller))
 	{
 		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PlayerController->GetLocalPlayer()))
@@ -58,7 +55,6 @@ void APlayer_Character::BeginPlay()
 void APlayer_Character::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-
 }
 
 // Called to bind functionality to input
@@ -71,7 +67,6 @@ void APlayer_Character::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 		EnhancedInputComponent->BindAction(InteractAction, ETriggerEvent::Started, this, &APlayer_Character::HandleInteraction);
 		EnhancedInputComponent->BindAction(CableAction, ETriggerEvent::Started, this, &APlayer_Character::HandleCableStrap);
 
-		// Привязка движения
 		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &APlayer_Character::Move);
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &APlayer_Character::Look);
 
@@ -80,16 +75,35 @@ void APlayer_Character::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 	}
 }
 
-// Управление удерживанием
+void APlayer_Character::Move(const FInputActionValue& Value) {
+	FVector2D MovementVector = Value.Get<FVector2D>();
+
+	if (Controller != nullptr) {
+
+		AddMovementInput(GetActorForwardVector(), MovementVector.Y);
+		AddMovementInput(GetActorRightVector(), MovementVector.X);
+	}
+}
+
+void APlayer_Character::Look(const FInputActionValue& Value) {
+	FVector2D LookAxisVector = Value.Get<FVector2D>();
+
+	if (Controller != nullptr) {
+
+		AddControllerYawInput(LookAxisVector.X);
+		AddControllerPitchInput(LookAxisVector.Y);
+	}
+}
+
 void APlayer_Character::HandleInteraction()
 {
-	// Если что-то есть, отпускаем
+	// If holding
 	if (bIsHoldingCargo) {
 		ReleaseCargo();
 		return;
 	}
 
-	// Стреляем лучом из глаз персонажа вперед, чтобы найти коробку
+	// Search for a cargo
 	FVector Start = FirstPersonCamera->GetComponentLocation();
 
 	FVector End = Start + (FirstPersonCamera->GetForwardVector() * MaxInteractDistance);
@@ -102,7 +116,7 @@ void APlayer_Character::HandleInteraction()
 	{
 		UPrimitiveComponent* HitComp = HitResult.GetComponent();
 
-		// Сможет ли игрок поднять предмет
+		// If find cargo and player can handle it
 		if (HitComp && HitComp->IsSimulatingPhysics() && HitComp != GetMesh() && HitComp->GetMass() <= 100.0f) {
 
 			AActor* OwnerActor = HitComp->GetOwner();
@@ -111,14 +125,15 @@ void APlayer_Character::HandleInteraction()
 
 				bIsHoldingCargo = true;
 
-				if (GetCapsuleComponent()) //
+				// Player ignores cargo collision when holding it
+				if (GetCapsuleComponent())
 				{
 					HitComp->IgnoreComponentWhenMoving(GetCapsuleComponent(), true);
 					GetCapsuleComponent()->IgnoreComponentWhenMoving(HitComp, true);
-				}  //
+				} 
 				
+				// Grab cargo
 				DefaultCargoMass = HitComp->GetMass();
-				// Хватаем предмет
 				PhysicsHandle->GrabComponentAtLocationWithRotation(HitComp, NAME_None, HitComp->GetComponentLocation(), HitComp->GetComponentRotation());
 				PhysicsHandle->SetLinearStiffness(100);
 				HitComp->WakeRigidBody();
@@ -128,15 +143,13 @@ void APlayer_Character::HandleInteraction()
 	}
 }
 
-// Отпустить предмет
 void APlayer_Character::ReleaseCargo()
 {
 	if (PhysicsHandle) {
 
-		// Находим меш предмета, который мы держим прямо сейчас, до того как отпустить его
 		if (UPrimitiveComponent* GrabbedComp = PhysicsHandle->GetGrabbedComponent())
 		{
-			// Возвращаем физическое столкновение с ногами игрока обратно
+			// Back cargo parameters
 			if (GetCapsuleComponent())
 			{
 				GrabbedComp->IgnoreComponentWhenMoving(GetCapsuleComponent(), false);
@@ -152,6 +165,7 @@ void APlayer_Character::ReleaseCargo()
 
 void APlayer_Character::HandleCableStrap()
 {
+	// Find hook in point of player view
 	FVector Start = FirstPersonCamera->GetComponentLocation();
 
 	FVector End = Start + (FirstPersonCamera->GetForwardVector() * MaxInteractDistance);
@@ -161,7 +175,9 @@ void APlayer_Character::HandleCableStrap()
 	Params.AddIgnoredActor(this);
 	if (GetAttachParentActor()) Params.AddIgnoredActor(GetAttachParentActor());
 	
-	if (GetWorld()->LineTraceSingleByChannel(HitResult, Start, End, ECC_Visibility, Params)) {
+	if (GetWorld()->LineTraceSingleByChannel(HitResult, Start, End, ECC_Visibility, Params)) 
+	{
+		// If find hook
 		UPrimitiveComponent* HitComp = HitResult.GetComponent();
 		AActor* HitActor = HitResult.GetActor();
 		if (!HitComp || !HitActor) return;
@@ -170,58 +186,34 @@ void APlayer_Character::HandleCableStrap()
 
 			if (HitComp->GetFName().ToString().Contains(TEXT("SocketHook")))
 			{
-				if (!bIsWaitingForCargoHook)
+				// First player pending hook
+				if (!bIsWaitingForHook)
 				{
-					bIsWaitingForCargoHook = true;
+					bIsWaitingForHook = true;
 					PendingVehicleComponentA = HitComp;
-					PendingVehicleActor = HitActor;
+					PendingVehicle = HitActor;
 
-					if (GEngine) {
-						GEngine->AddOnScreenDebugMessage(-1, 4.f, FColor::Green, TEXT("Выбран сокет 1"));
-					}
 				}
+				// Second pending hook
 				else
 				{
-					if (HitComp != PendingVehicleComponentA)
+					if (HitComp != PendingVehicleComponentA && HitActor == PendingVehicle)
 					{
-						IVehicleStrapInterface* StrapInterface = Cast<IVehicleStrapInterface>(PendingVehicleActor);
-						if (GEngine) {
-							GEngine->AddOnScreenDebugMessage(-1, 4.f, FColor::Orange, TEXT("Выбран сокет 2"));
-						}
+						IVehicleStrapInterface* StrapInterface = Cast<IVehicleStrapInterface>(PendingVehicle);
 
+						// Request create strap between hook A and hook B
 						if (StrapInterface) {
-							StrapInterface->RequestStrapBetweenSockets(PendingVehicleComponentA, HitComp, 1000000.0f);
+							StrapInterface->RequestStrapBetweenHooks(PendingVehicleComponentA, HitComp, 1000000.0f);
 						}
 					}
-					bIsWaitingForCargoHook = false;
+
+					// Back player to waiting for hook A
+					bIsWaitingForHook = false;
 					PendingVehicleComponentA = nullptr;
-					PendingVehicleActor = nullptr;
+					PendingVehicle = nullptr;
 				}
 			}
-
-			
 		}
 	}
 }
 
-// Движение
-void APlayer_Character::Move(const FInputActionValue& Value) {
-	FVector2D MovementVector = Value.Get<FVector2D>();
-
-	if (Controller != nullptr) {
-
-		AddMovementInput(GetActorForwardVector(), MovementVector.Y);
-		AddMovementInput(GetActorRightVector(), MovementVector.X);
-	}
-}
-
-// Вращение камерой
-void APlayer_Character::Look(const FInputActionValue& Value) {
-	FVector2D LookAxisVector = Value.Get<FVector2D>();
-
-	if (Controller != nullptr) {
-
-		AddControllerYawInput(LookAxisVector.X);
-		AddControllerPitchInput(LookAxisVector.Y);
-	}
-}

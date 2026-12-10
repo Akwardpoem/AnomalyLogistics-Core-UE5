@@ -1,13 +1,13 @@
-// Fill out your copyright notice in the Description page of Project Settings.hhhhh
+// Fill out your copyright notice in the Description page of Project Settings
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "PhysicsEngine/PhysicsConstraintComponent.h"
 #include "CableComponent.h"
 #include "VehicleCargoStrapComponent.generated.h"
 
+// Strap nodes on edges of cargos
 struct FStrapNode 
 {
 	TWeakObjectPtr<UPrimitiveComponent> Owner = nullptr;
@@ -15,44 +15,46 @@ struct FStrapNode
 	FVector WorldPos = FVector::ZeroVector;
 };
 
+// Strap data
 USTRUCT(BlueprintType)
-
 struct FStrapData
 {
 	GENERATED_BODY()
 	
+	// Strap parts
 	UPROPERTY()
 	TArray<UCableComponent*> CablePool;
 
+	// Hook A
 	UPROPERTY()
 	UPrimitiveComponent* CompA = nullptr;
 
+	// Hook B
 	UPROPERTY()
 	UPrimitiveComponent* CompB = nullptr;
 
-	// Внутренние данные троса
+	// ----Strap parameters----
 
 	int32 ActiveSegmentsCount = 0;
 	float MaxTension = 0.0f;
 	float RestLength = -1.0f;
-	//Растяжение за текущий кадр
 	float Stretch = 0.0f;
-
 	float OverloadTime = 0.0f;
-	float IdleCheckTimer = 0.0f;
+	float IdleTime = 0.0f;
 	float EmptyTime = 0.0f;
 
 	bool bHasHeldCargo = false;
 	bool bReleased = false;
 
+	// Array of strap nodes
 	TArray<FStrapNode, TInlineAllocator<12>> Nodes;
 
+	// Map of influenced cargos
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, FTransform> TrackedCargo;
 
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnStrapSnapped, FName, BrokenSocketName);
-
 
 UCLASS( ClassGroup=(Custom), meta=(BlueprintSpawnableComponent) )
 class MYGAME_API UVehicleCargoStrapComponent : public UActorComponent
@@ -63,70 +65,86 @@ public:
 	// Sets default values for this component's properties
 	UVehicleCargoStrapComponent();
 
-	void BeginPlay();
+	virtual void BeginPlay() override;
 
 	void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
+	// Returns all tracked cargos
+	void GetAllHeldCargo(TSet<UPrimitiveComponent*>& OutCargo) const;
+
+	// Create strap between CompA and CompB
 	UFUNCTION(BlueprintCallable, Category = "Cargo || Strap")
 	bool CreateStrap(UPrimitiveComponent* CompA, UPrimitiveComponent* CompB, float BreakForce = 80000.0f);
 
+	void BreakStrap(int32 Index);
+
+	// Called when strap snapped
 	UPROPERTY(BlueprintAssignable, Category="Cargo | Logistics")
 	FOnStrapSnapped OnStrapSnapped;
 
-	// Физика троса
+	// ----Strap physics parameters----
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Strap")
-	float StrapStiffness = 6000.0f; //Сила натяжения троса
+	float StrapStiffness = 6000.0f;
 
-	 //Предел устойчивости: omega * dt не должно превышать это число (0.2 .. 0.5).
-	//UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Strap")
+	// Limit of cable oscillation frequency
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Strap")
 	float MaxOmegaDt = 0.35f;
 
+	// Strap damping coefficient
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Strap")
-	float DampingCoeff = 0.6f; //Разное для каждого типа троса
+	float DampingCoeff = 0.6f;
 
-	// Длина троса при первом контакте с грузом (если груз вылетит, то трос будет провисать)
+	// Strap length at the attachment
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Strap")
 	float Tightness = 0.99f;
 
-	// Время удержания груза при перенапряжении троса
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Strap")
 	float OverloadGraceTime = 0.05f;
 
-	// Максимум силы на один узел в g
+	// Max force in one node
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Strap")
 	float MaxForceInG = 10.0f;
 
-	// Время освобождения троса
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Strap")
+	float BaseStrapPreload = 0.1f;
+	
+	// Friction coefficient
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Strap")
+	float Mu = 0.7f;
+
+	// Delay before "forgetting" rest length
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Strap")
 	float RestLengthForgetTime = 1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Strap")
 	bool bAllowRecapture = false;
 
+	// If breakforce not given in CreateStrap
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Strap")
 	float DefaultBreakForce = 300000.f;
 
-	// Дельта V груза и машиды должна быть меньше, чтобы захватить груз
+	// Delta V of cargo and vehicle needs to be smaller than this to capture cargo with strap
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Scan")
 	float CaptureMaxRelSpeed = 100.0f;
 
-	// Сканирование
+	// ----Scan parameters----
 
+	// Step of first scan
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Scan")
-	float ScanStepDistance = 4.0f;  //Подогнать число
+	float DefaultScanDistance = 4.0f;
 
-	// Пересканировать, если смещение больше чем...
+	// Rescan if cargo offset more than this
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Scan")
 	float RescanDistance = 2.0f;
 
-	// ... или повернулся более чем на...
+	// ... or rotation more than this
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Scan")
 	float RescanAngleDeg = 2.0f;
 
-	// Частота сканирования
+	// Rescan frequency
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Scan")
-	float IdleRescanTime = 0.25f;
+	float RescanTime = 0.25f;
 
 protected:
 
@@ -136,34 +154,40 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Visual")
 	float CableWidth = 3.5f;
 
-	// Базовое количество сегментов троса
+	// Default strap segments amount
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cargo | Visual")
 	int32 InitialPoolSize = 8;
 
 private:	
+
+	// Active straps on vehicle
 	UPROPERTY()
 	TArray<FStrapData> ActiveCables;
 
 	TWeakObjectPtr<UPrimitiveComponent> CachedVehicleRoot;
 
-	TMap<UPrimitiveComponent*, int32> ReusableTautNodesMap;
+	// How many straps on every single cargo 
+	TMap<UPrimitiveComponent*, int32> TautNodesOnCargo;
+
+	// "Black list" of objects, that not allowed to be captured by straps
 	TSet<UPrimitiveComponent*> ReusableRejectedSet;
 
-	// Груз, который трос держал до этого сканирования
+	// Last scanned and tracked cargos
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, FTransform> ReusablePrevTrackedMap;
 
-	TArray<int32> ReusableToBreakArray;
+	// Contains straps that snapped this frame
+	TArray<int32> SnappedStraps;
 
+	// Create strap segment
 	UCableComponent* AllocateCableSegment(AActor* OwnerVehicle, class UPrimitiveComponent* VehicleMesh);
 
+	// Checks if strap needed to be rescanned
 	bool NeedsRescan(FStrapData& Cable, const FTransform& VehicleTranform, float DeltaTime) const;
+
+	// Rescan strap plane for changes
 	void RescanStrap(FStrapData& Cable, AActor* OwnerVehicle, UPrimitiveComponent* VehicleRoot, bool bVehiclePhysics);
 
+	// Returns false if nodes geometry is invalid
 	bool UpdateNodes(FStrapData& Cable, double& OutLength, bool& OutAnyNodeMoved) const;
 	void UpdateVisuals(FStrapData& Cable);
-	void BreakStrap(int32 Index);
-
-	//UFUNCTION()
-	//void HandleConstraintBroken(UPhysicsConstraintComponent* BrokenConstraint);
-	
 };
