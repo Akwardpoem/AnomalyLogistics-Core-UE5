@@ -95,7 +95,7 @@ The project focuses on physically accurate payload securing, dynamic vehicle cen
       </ul>
     </td>
     <td width="45%" align="center">
-      <img src="GameGIFs/GravityVortex.gif" width="100%" alt="Gravitational Vortex Anomaly"/>
+      <img src="GameGIFs/GravityAnomaly.gif" width="100%" alt="Gravitational Vortex Anomaly"/>
     </td>
   </tr>
   <tr>
